@@ -8,6 +8,7 @@ import {
   Tooltip,
   ResponsiveContainer,
   ReferenceLine,
+  Dot,
 } from "recharts";
 
 function getStorage(key, fallback) {
@@ -17,6 +18,17 @@ function getStorage(key, fallback) {
   } catch {
     return fallback;
   }
+}
+
+// Seed data: 14 days leading up to today
+function generateSeedData() {
+  const weights = [74.2, 73.9, 74.1, 73.7, 73.5, 73.8, 73.4, 73.1, 73.3, 72.9, 72.7, 73.0, 72.6, 72.4];
+  const today = new Date();
+  return weights.map((w, i) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() - (13 - i));
+    return { date: d.toISOString().slice(0, 10), weight: w };
+  });
 }
 
 function formatDate(dateStr) {
@@ -36,32 +48,68 @@ const CustomTooltip = ({ active, payload, label }) => {
   return null;
 };
 
+const CustomDot = (props) => {
+  const { cx, cy, index, data } = props;
+  const isLast = index === data.length - 1;
+  if (isLast) {
+    return <circle cx={cx} cy={cy} r={5} fill="#4ade80" stroke="#080808" strokeWidth={2} />;
+  }
+  return <circle cx={cx} cy={cy} r={3} fill="#4ade80" opacity={0.7} />;
+};
+
+const SEED_KEY = "__gym_is_demo__";
+
 export default function WeightTracker() {
-  const [entries, setEntries] = useState(() =>
-    getStorage("gym_weight", [])
-  );
+  const [entries, setEntries] = useState(() => getStorage("gym_weight", []));
+  const [isDemo, setIsDemo] = useState(() => !!getStorage(SEED_KEY, false));
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
-    localStorage.setItem("gym_weight", JSON.stringify(entries));
-  }, [entries]);
+    if (isDemo) {
+      setEntries(generateSeedData());
+    }
+  }, [isDemo]);
+
+  useEffect(() => {
+    if (!isDemo) {
+      localStorage.setItem("gym_weight", JSON.stringify(entries));
+    }
+  }, [entries, isDemo]);
+
+  const loadDemo = () => {
+    localStorage.setItem(SEED_KEY, JSON.stringify(true));
+    setIsDemo(true);
+  };
+
+  const clearDemo = () => {
+    localStorage.removeItem(SEED_KEY);
+    setIsDemo(false);
+    setEntries(getStorage("gym_weight", []));
+  };
 
   const addWeight = () => {
     const val = parseFloat(input);
     if (isNaN(val) || val < 20 || val > 300) {
-      setError("Enter a valid weight (20–300 kg)");
+      setError("Enter a valid weight between 20–300 kg");
       return;
     }
     setError("");
+    
+    let currentEntries = entries;
+    if (isDemo) {
+      localStorage.removeItem(SEED_KEY);
+      setIsDemo(false);
+      currentEntries = getStorage("gym_weight", []);
+    }
+
     const today = new Date().toISOString().slice(0, 10);
-    // update or add today's entry
-    const existing = entries.findIndex((e) => e.date === today);
+    const existing = currentEntries.findIndex((e) => e.date === today);
     let next;
     if (existing >= 0) {
-      next = entries.map((e, i) => (i === existing ? { ...e, weight: val } : e));
+      next = currentEntries.map((e, i) => (i === existing ? { ...e, weight: val } : e));
     } else {
-      next = [...entries, { date: today, weight: val }].sort((a, b) =>
+      next = [...currentEntries, { date: today, weight: val }].sort((a, b) =>
         a.date.localeCompare(b.date)
       );
     }
@@ -69,38 +117,43 @@ export default function WeightTracker() {
     setInput("");
   };
 
-  const chartData = entries.map((e) => ({
-    date: e.date,
-    weight: e.weight,
-  }));
-
   const latest = entries[entries.length - 1];
   const first = entries[0];
   const delta =
     entries.length >= 2
       ? (latest.weight - first.weight).toFixed(1)
       : null;
+  const min = entries.length ? Math.min(...entries.map((e) => e.weight)) : null;
+  const max = entries.length ? Math.max(...entries.map((e) => e.weight)) : null;
 
-  const min = entries.length
-    ? Math.min(...entries.map((e) => e.weight))
-    : null;
-  const max = entries.length
-    ? Math.max(...entries.map((e) => e.weight))
-    : null;
+  // Y axis domain with some padding
+  const yMin = min ? Math.floor(min - 1) : "auto";
+  const yMax = max ? Math.ceil(max + 1) : "auto";
+
+  const chartData = entries.map((e) => ({ date: e.date, weight: e.weight }));
 
   return (
     <div className="card">
       <div className="card-header">
         <div>
           <h2 className="card-title">Weight Tracker</h2>
-          <p className="card-subtitle">Log your daily weight in kg</p>
+          <p className="card-subtitle">Daily weight in kg</p>
         </div>
-        {latest && (
-          <div className="badge">
-            {latest.weight} kg
-          </div>
-        )}
+        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+          {!isDemo && (
+            <button className="btn-demo" onClick={loadDemo}>Load demo</button>
+          )}
+          {latest && <div className="badge">{latest.weight} kg</div>}
+        </div>
       </div>
+
+      {/* Demo notice */}
+      {isDemo && (
+        <div className="seed-notice">
+          <span>📊 Showing 14-day demo data</span>
+          <button className="seed-clear" onClick={clearDemo}>Clear</button>
+        </div>
+      )}
 
       {/* Input */}
       <div className="weight-input-row">
@@ -114,8 +167,9 @@ export default function WeightTracker() {
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && addWeight()}
           className="weight-input"
+          id="weight-input"
         />
-        <button onClick={addWeight} className="btn-add">
+        <button onClick={addWeight} className="btn-add" id="log-weight-btn">
           Log Today
         </button>
       </div>
@@ -125,7 +179,7 @@ export default function WeightTracker() {
       {entries.length >= 2 && (
         <div className="stats-row">
           <div className="stat">
-            <span className={`stat-val ${parseFloat(delta) < 0 ? "accent" : "warning"}`}>
+            <span className={`stat-val ${parseFloat(delta) <= 0 ? "accent" : "warning"}`}>
               {parseFloat(delta) > 0 ? "+" : ""}{delta} kg
             </span>
             <span className="stat-label">since start</span>
@@ -148,50 +202,57 @@ export default function WeightTracker() {
       {/* Chart */}
       {entries.length === 0 ? (
         <div className="empty-chart">
-          <p>No data yet — log your first weight above ↑</p>
+          <p>No data — log your first weight above ↑</p>
         </div>
       ) : (
         <div className="chart-wrap">
-          <ResponsiveContainer width="100%" height={240}>
-            <LineChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#1f1f1f" />
+          <ResponsiveContainer width="100%" height={220}>
+            <LineChart data={chartData} margin={{ top: 8, right: 12, bottom: 0, left: -10 }}>
+              <defs>
+                <linearGradient id="lineGrad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stopColor="#4ade80" stopOpacity={0.5} />
+                  <stop offset="100%" stopColor="#4ade80" stopOpacity={1} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="#1a1a1a" vertical={false} />
               <XAxis
                 dataKey="date"
                 tickFormatter={formatDate}
-                tick={{ fill: "#666", fontSize: 11 }}
-                axisLine={{ stroke: "#222" }}
+                tick={{ fill: "#555", fontSize: 10 }}
+                axisLine={false}
                 tickLine={false}
+                interval="preserveStartEnd"
               />
               <YAxis
-                domain={["auto", "auto"]}
-                tick={{ fill: "#666", fontSize: 11 }}
-                axisLine={{ stroke: "#222" }}
+                domain={[yMin, yMax]}
+                tick={{ fill: "#555", fontSize: 10 }}
+                axisLine={false}
                 tickLine={false}
-                unit=" kg"
+                unit="kg"
+                width={42}
               />
-              <Tooltip content={<CustomTooltip />} />
+              <Tooltip content={<CustomTooltip />} cursor={{ stroke: "#2a2a2a", strokeWidth: 1 }} />
               {entries.length >= 2 && (
                 <ReferenceLine
                   y={first.weight}
-                  stroke="#333"
+                  stroke="#2a2a2a"
                   strokeDasharray="4 4"
-                  label={{ value: "Start", fill: "#555", fontSize: 10, position: "insideTopLeft" }}
                 />
               )}
               <Line
                 type="monotone"
                 dataKey="weight"
-                stroke="#4ade80"
+                stroke="url(#lineGrad)"
                 strokeWidth={2}
-                dot={{ fill: "#4ade80", r: 4, strokeWidth: 0 }}
-                activeDot={{ r: 6, fill: "#4ade80", strokeWidth: 0 }}
+                dot={<CustomDot data={chartData} />}
+                activeDot={{ r: 5, fill: "#4ade80", stroke: "#080808", strokeWidth: 2 }}
               />
             </LineChart>
           </ResponsiveContainer>
         </div>
       )}
 
-      {/* History table */}
+      {/* History */}
       {entries.length > 0 && (
         <div className="history-wrap">
           <p className="history-title">History</p>

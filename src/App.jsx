@@ -1,4 +1,4 @@
-import MealChecklist from "./components/MealChecklist.jsx";
+import DailyLogger from "./components/DailyLogger.jsx";
 import WeightTracker from "./components/WeightTracker.jsx";
 import "./App.css";
 
@@ -17,7 +17,7 @@ export default function App() {
 
       <main className="main">
         <div className="grid">
-          <MealChecklist />
+          <DailyLogger />
           <WeightTracker />
         </div>
       </main>
